@@ -1,0 +1,15 @@
+SpotiPuk audio conversion runtime
+
+FFmpeg 7.1.6: https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz
+LAME 3.100: https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+FFmpeg and LAME are built from unmodified source under LGPL 2.1 or later.
+The included license files retain the upstream copyright notices.
+
+The Java/Kotlin FFmpeg initialization wrapper is unmodified youtubedl-android
+0.18.1 (GPL-3.0): https://github.com/yausername/youtubedl-android/tree/0.18.1/ffmpeg
+See youtubedl-android-LICENSE.txt.
+
+Build/relink recipe: scripts/build_ffmpeg_audio.py in the matching SpotiPuk source.
+Exact source hashes, toolchain version and binary hashes are recorded in
+app/libs/ffmpeg-audio-7.1.6.json in that source. The build downloads no components
+at runtime and does not change the pinned yt-dlp Python bundle.

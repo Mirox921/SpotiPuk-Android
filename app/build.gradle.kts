@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val splitReleaseApks = providers.gradleProperty("spotipukSplitApks").isPresent
+val releaseAbis = listOf("arm64-v8a", "armeabi-v7a")
+
 android {
     namespace = "com.project.puk"
     compileSdk = 35
@@ -15,8 +18,8 @@ android {
         applicationId = "com.project.puk"
         minSdk = 28
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.0.0-beta3"
+        versionCode = 21
+        versionName = "2.0.0-beta6"
     }
 
     buildFeatures {
@@ -86,10 +89,27 @@ android {
             )
             ndk {
                 // Phone-only release; debug keeps all ABIs for the emulator.
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                if (!splitReleaseApks) abiFilters += releaseAbis
             }
         }
     }
+    splits {
+        abi {
+            isEnable = splitReleaseApks
+            if (splitReleaseApks) {
+                reset()
+                include(*releaseAbis.toTypedArray())
+                isUniversalApk = true
+            }
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            if (splitReleaseApks) excludes += setOf("**/x86/**", "**/x86_64/**")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -111,6 +131,13 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // Local download/conversion engine; media playback still belongs to Media3.
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    // Same SDK wrapper with a pinned audio-only runtime; rebuild recipe in docs/FFMPEG_AUDIO_BUILD.md.
+    implementation(files("libs/ffmpeg-audio-7.1.6.aar"))
+    // Last WorkManager maintenance line compiled against this project's SDK 35.
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
 
     // Native playback (ExoPlayer + media session)
     implementation(libs.media3.exoplayer)

@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,9 @@ import com.project.puk.core.Lang
 import com.project.puk.core.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Global pending-update state + the update dialog + the drawer «Обновления»
@@ -92,7 +96,24 @@ object AppUpdateUi {
         }
     }
 
+    private val installLock = Mutex()
+    fun restore(context: Context) { if (downloadingId == null) downloadingId = AppUpdater.pendingDownload(context) }
+
+    suspend fun finishDownload(context: Context, id: Long) = installLock.withLock {
+        if (downloadingId != id) return@withLock
+        val status = AppUpdater.downloadState(context,id)?.status
+        if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return@withLock
+        installing = true
+        try {
+            val error = if (status == DownloadManager.STATUS_FAILED) Lang.Key.UPDATES_DOWNLOAD_FAILED else AppUpdater.openInstaller(context,id)
+            markDownloaded(id)
+            AppUpdater.clearDownload(context)
+            if (error != null) android.widget.Toast.makeText(context,Lang.t(error),android.widget.Toast.LENGTH_LONG).show()
+        } finally { installing = false }
+    }
+
     fun startDownload(context: Context, info: AppUpdater.Info) {
+        if (downloadingId != null || installing) return
         progress = null
         installing = false
         downloadingId = runCatching { AppUpdater.enqueueDownload(context, info) }.getOrNull()
@@ -171,26 +192,34 @@ private const val TAG = "AppUpdate"
 @Composable
 fun AppUpdateHost() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { AppUpdateUi.restore(context) }
+    LaunchedEffect(AppUpdateUi.downloadingId) {
+        val id = AppUpdateUi.downloadingId ?: return@LaunchedEffect
+        while (AppUpdateUi.downloadingId == id) {
+            val state = AppUpdater.downloadState(context,id)
+            AppUpdateUi.setProgress(id,state)
+            if (state == null) {
+                AppUpdateUi.markDownloaded(id); AppUpdater.clearDownload(context)
+                break
+            }
+            AppUpdateUi.finishDownload(context,id)
+            delay(700)
+        }
+    }
 
     // DownloadManager completion → open the system installer on top of the
     // app; PACKAGE_REPLACED (our package) → re-open the updated app so the
     // whole update runs without leaving SpotiPuk. The receiver is EXPORTED:
     // DownloadManager lives outside this app, so NOT_EXPORTED drops the
     // completion broadcast and the UI spinner would spin forever.
-    LaunchedEffect(Unit) {
+    DisposableEffect(context) {
         val downloadReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
                 val expected = AppUpdateUi.downloadingId ?: return
                 if (id != expected) return
-                AppUpdateUi.markDownloaded(id)
-                val ok = AppUpdater.openInstaller(ctx, id)
-                if (!ok) {
-                    Log.e(TAG, "installer did not open for download id=$id")
-                    android.widget.Toast
-                        .makeText(ctx, Lang.t(Lang.Key.UPDATES_APK_READY), android.widget.Toast.LENGTH_LONG)
-                        .show()
-                }
+                scope.launch { AppUpdateUi.finishDownload(ctx.applicationContext,id) }
             }
         }
         ContextCompat.registerReceiver(
@@ -222,6 +251,10 @@ fun AppUpdateHost() {
             },
             ContextCompat.RECEIVER_EXPORTED,
         )
+        onDispose {
+            context.applicationContext.unregisterReceiver(downloadReceiver)
+            context.applicationContext.unregisterReceiver(replaceReceiver)
+        }
     }
 
     val info = AppUpdateUi.pending ?: return
@@ -301,37 +334,8 @@ fun UpdatesScreen(onBack: () -> Unit) {
                 }
             }
 
-            // Live DownloadManager progress; polling is the reliable completion
-            // path (the broadcast can be missed by an EXPORTED/NOT_EXPORTED race).
-            LaunchedEffect(AppUpdateUi.downloadingId) {
-                val id = AppUpdateUi.downloadingId ?: return@LaunchedEffect
-                while (AppUpdateUi.downloadingId == id) {
-                    val st = AppUpdater.downloadState(context, id)
-                    AppUpdateUi.setProgress(id, st)
-                    when {
-                        st != null && st.status == DownloadManager.STATUS_SUCCESSFUL -> {
-                            AppUpdateUi.markDownloaded(id)
-                            AppUpdateUi.markInstalling()
-                            val ok = AppUpdater.openInstaller(context, id)
-                            if (!ok) {
-                                AppUpdateUi.markNotInstalling()
-                                Log.e(TAG, "installer did not open for download id=$id")
-                                android.widget.Toast
-                                    .makeText(context, Lang.t(Lang.Key.UPDATES_APK_READY), android.widget.Toast.LENGTH_LONG)
-                                    .show()
-                            }
-                            break
-                        }
-                        st != null && st.status == DownloadManager.STATUS_FAILED -> {
-                            AppUpdateUi.markDownloaded(id)
-                            android.widget.Toast
-                                .makeText(context, Lang.t(Lang.Key.UPDATES_DOWNLOAD_FAILED), android.widget.Toast.LENGTH_LONG)
-                                .show()
-                            break
-                        }
-                    }
-                    delay(700)
-                }
+            if (AppUpdateUi.installing) {
+                Text(Lang.t(Lang.Key.UPDATE_VERIFYING),color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             val result = AppUpdateUi.screenResult

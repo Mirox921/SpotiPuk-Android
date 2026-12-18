@@ -205,6 +205,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         com.project.puk.core.Lang.load(this)
+        lifecycleScope.launch { com.project.puk.player.SpotiPukDlAccess.recordUsage(applicationContext) }
         absorbIntent(intent)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -402,6 +403,7 @@ private fun MainApp(incomingLink: String?, jamCode: String?, consume: () -> Unit
     var showAccountWeb by remember { mutableStateOf(false) }
     var profileWebEpoch by remember { mutableIntStateOf(0) }
     var account by remember { mutableStateOf(Auth.account(context)) }
+    LaunchedEffect(account?.id) { com.project.puk.player.SpotiDlCache.initialize(context) }
     LaunchedEffect(profileWebEpoch) {
         if (profileWebEpoch == 0) return@LaunchedEffect
         val activeId = account?.id
@@ -1083,6 +1085,7 @@ private fun MainApp(incomingLink: String?, jamCode: String?, consume: () -> Unit
                             onOpen = { target -> showStats = false; openTarget(target) },
                         )
                         screen.settings -> ProfileScreen(
+                            engine = engine,
                             account = account, onBack = { showSettings = false }, onLoggedOut = onLoggedOut,
                             fpsCap = fpsCap, onFpsCapChanged = {
                                 fpsCap = it
@@ -1153,7 +1156,7 @@ private fun MainApp(incomingLink: String?, jamCode: String?, consume: () -> Unit
                             )
                         }
                         screen.tab == 2 -> screenState.SaveableStateProvider("library") {
-                            LibraryBrowser(pages = libraryPages, searchPages = librarySearchPages, onOpen = openTarget, onProfile = openProfile, accountName = account?.name.orEmpty(), accountImageUrl = account?.imageUrl.orEmpty(), onCreatePlaylist = { folder -> createPlaylistFolder = folder; showCreatePlaylist = true }, onRefresh = { libraryRevision++ })
+                            LibraryBrowser(engine = engine, onTrackActions = openTrackActions, pages = libraryPages, searchPages = librarySearchPages, onOpen = openTarget, onProfile = openProfile, accountName = account?.name.orEmpty(), accountImageUrl = account?.imageUrl.orEmpty(), onCreatePlaylist = { folder -> createPlaylistFolder = folder; showCreatePlaylist = true }, onRefresh = { libraryRevision++ })
                         }
                         screen.tab == 1 -> screenState.SaveableStateProvider("search") {
                             SearchScreen(searchCache = searchCache, recentTracks = recentTracks, homeSections = homeSections, onOpen = openTarget, onProfile = openProfile, accountName = account?.name.orEmpty(), accountImageUrl = account?.imageUrl.orEmpty(), onPlay = playTracks, onTrackActions = openTrackActions)
@@ -1226,6 +1229,7 @@ private fun isHyperOs(): Boolean = try {
 
 @Composable
 private fun ProfileScreen(
+    engine: PukPlayer,
     account: Auth.Account?, onBack: () -> Unit, onLoggedOut: () -> Unit,
     fpsCap: Boolean, onFpsCapChanged: (Boolean) -> Unit,
     fullArtwork: Boolean, onArtworkChanged: (Boolean) -> Unit,
@@ -1237,6 +1241,8 @@ private fun ProfileScreen(
 ) {
     val context = LocalContext.current
     var showTimer by remember { mutableStateOf(false) }
+    var showCache by remember { mutableStateOf(false) }
+    if (showCache) SpotiDlCacheDialog(onDismiss = { showCache = false })
     if (showTimer) SleepTimerDialog(sleepTimerMinutes, onSleepTimerChanged) { showTimer = false }
 
     Column(
@@ -1257,6 +1263,7 @@ private fun ProfileScreen(
         AccountHeading(account)
         HorizontalDivider(Modifier.padding(vertical = 20.dp))
         Text(com.project.puk.core.Lang.t(com.project.puk.core.Lang.Key.PLAYBACK_SECTION), style = MaterialTheme.typography.titleLarge)
+        SheetAction(R.drawable.ember_ctx_download, Lang.t(Lang.Key.CACHE_MENU)) { showCache = true }
         SettingsSwitch(
             com.project.puk.core.Lang.t(com.project.puk.core.Lang.Key.AUTO_ADVANCE),
             com.project.puk.core.Lang.t(com.project.puk.core.Lang.Key.AUTO_ADVANCE_DESC),

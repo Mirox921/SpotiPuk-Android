@@ -50,8 +50,9 @@ internal fun mediaKindLabel(kind: String): String = when (kind) {
     else -> Lang.t(Lang.Key.LIB_MUSIC)
 }
 
-internal enum class PlaylistSort(val label: String) {
-    CUSTOM(Lang.t(Lang.Key.LIB_SORT_CUSTOM)), TITLE(Lang.t(Lang.Key.LIB_NAME_LABEL)), ARTIST(Lang.t(Lang.Key.LIB_ARTIST_SINGULAR)), ALBUM(Lang.t(Lang.Key.LIB_ALBUM_SINGULAR)), ADDED(Lang.t(Lang.Key.LIB_SORT_DATE_ADDED))
+internal enum class PlaylistSort(private val labelKey: Lang.Key) {
+    CUSTOM(Lang.Key.LIB_SORT_CUSTOM), TITLE(Lang.Key.LIB_NAME_LABEL), ARTIST(Lang.Key.LIB_ARTIST_SINGULAR), ALBUM(Lang.Key.LIB_ALBUM_SINGULAR), ADDED(Lang.Key.LIB_SORT_DATE_ADDED);
+    val label: String get() = Lang.t(labelKey)
 }
 internal fun sortedPlaylist(rows: List<TrackRow>, order: PlaylistSort): List<TrackRow> {
     val collator = Collator.getInstance()

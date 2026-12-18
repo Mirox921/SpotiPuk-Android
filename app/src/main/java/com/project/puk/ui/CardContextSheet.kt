@@ -101,6 +101,9 @@ private fun CardContextSheet(
                 onDismiss()
                 if (card.kind == "audiobook") openExternalSpotify(context, shareUrl) else onOpen?.invoke()
             }
+            if (card.kind == "playlist" || card.kind == "album") {
+                DownloadEntityAction(card.uri, card.displayTitle, card.imageUrl, onStarted = onDismiss)
+            }
             actions()
             SheetAction(if (card.uri.startsWith("spotify:show:")) R.drawable.ember_ctx_podcast_share else R.drawable.ember_ctx_share_item, Lang.t(Lang.Key.JAM_SHARE)) {
                 val share = Intent(Intent.ACTION_SEND).setType("text/plain")

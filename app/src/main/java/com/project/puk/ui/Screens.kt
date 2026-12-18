@@ -181,6 +181,17 @@ fun HomeScreen(
     onPlay: (List<TrackRow>, Int) -> Unit,
     onTrackActions: (TrackRow) -> Unit,
 ) {
+    val internetAvailable by rememberInternetAvailable()
+    val cacheContext = LocalContext.current
+    val cacheRevision by com.project.puk.player.SpotiDlCache.revision.collectAsState()
+    var downloads by remember { mutableStateOf<List<com.project.puk.player.SpotiDlCache.Saved>>(emptyList()) }
+    var savedCollections by remember { mutableStateOf<List<com.project.puk.player.SpotiDlCache.Collection>>(emptyList()) }
+    LaunchedEffect(cacheRevision) {
+        downloads = com.project.puk.player.SpotiDlCache.saved(cacheContext)
+        savedCollections = com.project.puk.player.SpotiDlCache.collections(cacheContext)
+    }
+    val savedCards = savedCollections.map { Card(it.uri, it.title, if (internetAvailable) Lang.t(Lang.Key.CACHE_DOWNLOADED) else Lang.t(Lang.Key.CACHE_OFFLINE), it.imageUrl,
+        if (it.uri.startsWith("spotify:album:")) "album" else "playlist") }
     var facet by rememberSaveable { mutableStateOf("all") }
     val headerScroll = rememberScrollState()
     val podcastKinds = setOf("show", "podcast", "episode", "audiobook")
@@ -202,16 +213,20 @@ fun HomeScreen(
     }
     val shortcutSections = visible.filter { it.layout == HomeSectionLayout.SHORTCUTS }
     val preferredShortcuts = shortcutSections.flatMap { it.items }.filter { it.target() != null }
-    val shortcuts = preferredShortcuts.ifEmpty { visible.flatMap { it.items }.filter { it.target() != null } }
+    val localShortcuts = if (activeFacet in setOf("", "all", "music")) savedCards else emptyList()
+    val shortcuts = (localShortcuts + preferredShortcuts.ifEmpty { visible.flatMap { it.items }.filter { it.target() != null } })
         .distinctBy(Card::uri).take(9)
     val shelves = if (preferredShortcuts.isEmpty()) visible else visible.filterNot { it.layout == HomeSectionLayout.SHORTCUTS }
-    val rows = if (shelves.isEmpty() && activeFacet in setOf("", "all", "music") && recentTracks.isNotEmpty()) {
+    val remoteRows = if (shelves.isEmpty() && activeFacet in setOf("", "all", "music") && recentTracks.isNotEmpty()) {
         listOf(Section(Lang.t(Lang.Key.LIB_RECENT_ON_SPOTIPUK), recentTracks, "spotipuk:recent", HomeSectionLayout.SHELF))
     } else shelves
+    val rows = (if (downloads.isNotEmpty() && activeFacet in setOf("", "all", "music")) listOf(
+        Section(Lang.t(Lang.Key.CACHE_DOWNLOADED), downloads.map { saved -> Card(saved.item.uri, saved.item.title, saved.item.artist, saved.item.imageUrl, "track") }, "spotipuk:downloads", HomeSectionLayout.SHELF)
+    ) else emptyList()) + remoteRows
     val sectionKeys = remember(rows) { homeSectionKeys(rows) }
     val canvas = MaterialTheme.colorScheme.background
     val ambient = artworkAmbient(shortcuts.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl.orEmpty())
-    LoadingWhen(sections == null && serverFacets.isEmpty(), label = Lang.t(Lang.Key.LIB_HOME)) {
+    LoadingWhen(internetAvailable && sections == null && serverFacets.isEmpty() && downloads.isEmpty() && savedCollections.isEmpty(), label = Lang.t(Lang.Key.LIB_HOME)) {
         val homeState = rememberLazyListState()
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -287,7 +302,7 @@ fun HomeScreen(
                 }
                 }
             }
-            if (sections == null) item { CircularProgressIndicator(Modifier.padding(16.dp)) }
+            if (internetAvailable && sections == null && savedCards.isEmpty() && downloads.isEmpty()) item { CircularProgressIndicator(Modifier.padding(16.dp)) }
             if (accountName.isNotBlank()) {
                 item { SectionHeader(Lang.t(Lang.Key.LIB_GREETING, accountName)) }
             }
@@ -331,7 +346,7 @@ fun HomeScreen(
                     }
                 }
             }
-            if (sections != null && (sourceUnavailable || rows.isEmpty())) {
+            if (internetAvailable && sections != null && (sourceUnavailable || rows.isEmpty())) {
                 item {
                     SectionHeader(Lang.t(Lang.Key.LIB_RECS_UNAVAILABLE))
                     TextButtonLite(Lang.t(Lang.Key.LIB_RETRY), onClick = onRetry)
@@ -677,6 +692,11 @@ internal class ContentRoute(val target: Target) {
 
 @Composable
 internal fun PlaylistScreen(route: ContentRoute, uri: String, player: com.project.puk.player.PukPlayer, onBack: () -> Unit, onPlay: (List<TrackRow>, Int) -> Unit, onTrackActions: (TrackRow) -> Unit) {
+    val internetAvailable by rememberInternetAvailable()
+    if (!internetAvailable) {
+        OfflineCollectionScreen(route, uri, onBack, onPlay, onTrackActions)
+        return
+    }
     val context = LocalContext.current
     val playback by remember(player) {
         player.state.map { state ->
@@ -686,6 +706,10 @@ internal fun PlaylistScreen(route: ContentRoute, uri: String, player: com.projec
     val activeCollection = playback.first == uri && playback.second != null
     val pages = route.tracks
     val page = route.playlist
+    val downloadRevision by com.project.puk.player.SpotiDlCache.revision.collectAsState()
+    LaunchedEffect(uri, page?.owner, downloadRevision) {
+        page?.owner?.let { com.project.puk.player.SpotiDlCache.updateCollectionCreator(context, uri, it) }
+    }
     val scope = rememberCoroutineScope()
     var editAllowed by remember(uri, pages) { mutableStateOf(false) }
     var editedRow by remember(uri) { mutableStateOf<TrackRow?>(null) }
@@ -796,6 +820,11 @@ internal fun PlaylistScreen(route: ContentRoute, uri: String, player: com.projec
 
 @Composable
 internal fun AlbumScreen(route: ContentRoute, uri: String, onBack: () -> Unit, onPlay: (List<TrackRow>, Int) -> Unit, onTrackActions: (TrackRow) -> Unit) {
+    val internetAvailable by rememberInternetAvailable()
+    if (!internetAvailable) {
+        OfflineCollectionScreen(route, uri, onBack, onPlay, onTrackActions)
+        return
+    }
     val context = LocalContext.current
     val pages = route.tracks
     val page = route.album

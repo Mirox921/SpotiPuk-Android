@@ -585,7 +585,7 @@ object Connect {
                 val item = state.queue.getOrNull(state.index)
                 val key = "${state.loadId}|${state.playing}|${state.seekRevision}"
                 val now = SystemClock.elapsedRealtime()
-                if (playbackTransferredAway || item == null || !state.licenseReady || state.buffering || state.error != null) {
+                if (playbackTransferredAway || item == null || item.uri.startsWith("audius-offline:") || !state.licenseReady || state.buffering || state.error != null) {
                     lastKey = ""
                 } else if (registered && now >= retryAt && (key != lastKey || now - lastPublish >= STATE_REFRESH_MS)) {
                     val response = publishState(context, state, item)

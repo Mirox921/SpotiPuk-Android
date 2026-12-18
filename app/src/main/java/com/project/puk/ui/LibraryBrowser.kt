@@ -41,10 +41,19 @@ import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun LibraryBrowser(pages: PagedList<Card>, searchPages: android.util.LruCache<String, PagedList<Card>>, onOpen: (Target) -> Unit,
+internal fun LibraryBrowser(engine: com.project.puk.player.PukPlayer, onTrackActions: (com.project.puk.api.TrackRow) -> Unit, pages: PagedList<Card>, searchPages: android.util.LruCache<String, PagedList<Card>>, onOpen: (Target) -> Unit,
     onProfile: () -> Unit, accountName: String, onCreatePlaylist: (String?) -> Unit, onRefresh: () -> Unit, accountImageUrl: String = "") {
     val context = LocalContext.current
+    val internetAvailable by rememberInternetAvailable()
     val scope = rememberCoroutineScope()
+    val cacheRevision by com.project.puk.player.SpotiDlCache.revision.collectAsState()
+    var downloaded by remember { mutableStateOf<List<com.project.puk.player.SpotiDlCache.Saved>>(emptyList()) }
+    val playback by engine.state.collectAsState()
+    var onlyDownloads by rememberSaveable { mutableStateOf(false) }
+    var savedCollections by remember { mutableStateOf<List<com.project.puk.player.SpotiDlCache.Collection>>(emptyList()) }
+    LaunchedEffect(cacheRevision) { savedCollections = com.project.puk.player.SpotiDlCache.collections(context) }
+    LaunchedEffect(cacheRevision) { downloaded = com.project.puk.player.SpotiDlCache.saved(context) }
+
     var filter by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -123,20 +132,49 @@ internal fun LibraryBrowser(pages: PagedList<Card>, searchPages: android.util.Lr
                         IconButton(onClick = { create = true }) { Icon(painterResource(R.drawable.ember_ctx_create_playlist), Lang.t(Lang.Key.LIB_CREATE), Modifier.size(24.dp)) }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = onlyDownloads, onClick = { onlyDownloads = !onlyDownloads }, label = { Text(Lang.t(Lang.Key.CACHE_DOWNLOADED_COUNT, downloaded.size)) }, colors = emberFilterColors())
                         listOf("" to Lang.t(Lang.Key.LIB_FILTER_ALL), "playlist" to Lang.t(Lang.Key.JAM_TAB_PLAYLISTS), "podcasts" to Lang.t(Lang.Key.LIB_PODCASTS), "album" to Lang.t(Lang.Key.LIB_ALBUMS), "artist" to Lang.t(Lang.Key.LIB_ARTISTS)).forEach { (id, label) ->
-                            FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, colors = emberFilterColors())
+                            FilterChip(selected = !onlyDownloads && filter == id, onClick = { filter = id; onlyDownloads = false }, label = { Text(label) }, colors = emberFilterColors())
                         }
                     }
                 }
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { sortMenu = true }, modifier = Modifier.weight(1f)) { Icon(painterResource(R.drawable.ember_ctx_sort), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(orderChoices.first { it.first == order }.second, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                    IconButton(onClick = onRefresh) { Icon(EmberIcons.Refresh, Lang.t(Lang.Key.LIB_REFRESH_LIBRARY)) }
+                    TextButton(enabled = internetAvailable && !onlyDownloads, onClick = { sortMenu = true }, modifier = Modifier.weight(1f)) { Icon(painterResource(R.drawable.ember_ctx_sort), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(orderChoices.first { it.first == order }.second, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    IconButton(enabled = internetAvailable, onClick = onRefresh) { Icon(EmberIcons.Refresh, Lang.t(Lang.Key.LIB_REFRESH_LIBRARY)) }
                     IconButton(onClick = { grid = !grid }) { Icon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, if (grid) Lang.t(Lang.Key.LIB_SHOW_LIST) else Lang.t(Lang.Key.LIB_SHOW_GRID)) }
                 }
                 serverError?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
             }
+            if (onlyDownloads) {
+                if (savedCollections.isNotEmpty()) {
+                    item(key = "downloaded-playlists-heading") { Text(Lang.t(Lang.Key.CACHE_PLAYLISTS), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium) }
+                    items(savedCollections.filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }, key = { "collection:${it.uri}" }) { collection ->
+                        Row(Modifier.fillMaxWidth().contextGesture(collection.title, { onOpen(if (collection.uri.startsWith("spotify:album:")) Target.Album(collection.uri) else Target.Playlist(collection.uri)) }, { onOpen(if (collection.uri.startsWith("spotify:album:")) Target.Album(collection.uri) else Target.Playlist(collection.uri)) }).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Artwork(collection.imageUrl, Modifier.size(64.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(collection.title, style = MaterialTheme.typography.titleSmall)
+                                Text(playlistCountLabel(downloaded.filter { it.item.uri in collection.tracks }.map { it.toTrackRow() }, false, collection.tracks.size) + " · " + Lang.t(Lang.Key.CACHE_OFFLINE), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                item(key = "downloads-heading") { Text(Lang.t(Lang.Key.CACHE_DOWNLOADED), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium) }
+                val offline = downloaded.filter { query.isBlank() || "${it.item.title} ${it.item.artist}".contains(query, ignoreCase = true) }
+                if (offline.isEmpty()) item(key = "downloads-empty") { Text(Lang.t(Lang.Key.CACHE_EMPTY), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
+                items(offline, key = { "download:${it.item.uri}" }) { entry ->
+                    val t = entry.item
+                    val row = com.project.puk.api.TrackRow(t.uri, t.uri.substringAfterLast(':'), t.title, t.artist, entry.album, t.albumUri, t.imageUrl, t.durationMs)
+                    TrackRowView(row, onClick = {
+                        runLocalQueueAction(context) { engine.playQueue(offline.map { it.item }, offline.indexOf(entry)) }
+                    }, onActions = { onTrackActions(row) }, isCurrent = playback.queue.getOrNull(playback.index)?.uri == t.uri, playing = playback.playing)
+                }
+            }
+            if (!onlyDownloads && !internetAvailable) item(key = "offline-library") {
+                Text(Lang.t(Lang.Key.CACHE_LIBRARY_OFFLINE), Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (!onlyDownloads && internetAvailable) {
             if (grid) {
                 if (showServerFolders) items(serverFolders.chunked(2), key = { "grid:${it.first().uri}" }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,6 +224,7 @@ internal fun LibraryBrowser(pages: PagedList<Card>, searchPages: android.util.Lr
                     if (serverQuery.isNotEmpty() && offset == 0) delay(350)
                     Spotify.library(context, offset, query = serverQuery, order = order, folderUri = serverFolder)
                 }
+            }
             }
         }
     }

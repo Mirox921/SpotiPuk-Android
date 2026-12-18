@@ -145,6 +145,7 @@ internal fun TrackDetailsSheet(item: PukPlayer.QueueItem, onDismiss: () -> Unit)
     }
     EmberActionSheet(onDismissRequest = onDismiss, heading = item.title) {
         val metadata = album
+        if (item.uri.startsWith("audius-offline:")) DetailField(Lang.t(Lang.Key.NP_DATA_SOURCE), "Audius · Offline")
         if (item.artist.isNotBlank()) DetailField(Lang.t(Lang.Key.LIB_ARTISTS), item.artist)
         if (metadata != null) {
             DetailField(Lang.t(Lang.Key.NP_ALBUM), metadata.name)
@@ -153,7 +154,7 @@ internal fun TrackDetailsSheet(item: PukPlayer.QueueItem, onDismiss: () -> Unit)
         }
         if (loadingCredits) {
             Text(Lang.t(Lang.Key.NP_LOADING_CREDITS), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (credits == null) {
+        } else if (credits == null && item.uri.startsWith("spotify:track:")) {
             Text(Lang.t(Lang.Key.NP_CREDITS_UNAVAILABLE), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         credits?.let { loaded ->

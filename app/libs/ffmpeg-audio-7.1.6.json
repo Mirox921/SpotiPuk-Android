@@ -1,0 +1,21 @@
+{
+  "ffmpeg": "7.1.6",
+  "lame": "3.100",
+  "ndk": "27.2.12479018",
+  "aarSha256": "e02e784f3bfbaf3b1f8327088e3f77afe9bbad3e5d83906c88835126ac89df8e",
+  "sourceSha256": {
+    "ffmpeg.tar.xz": "d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f",
+    "lame.tar.gz": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "ffmpeg-upstream.aar": "0a87ffa6cf912b0fe76c1a99b9107f543ee2f247935fae2c71f0822eb7bc5f49"
+  },
+  "binaries": {
+    "arm64-v8a/ffmpeg": "dcf96ca043ba9787530add5f3339eb491f34aeb4b9fe4fbb609a37e3913a825d",
+    "arm64-v8a/ffprobe": "3480580070e414186f503be65a7ad8fe32401111de16ba0e52a0e372db2dbf79",
+    "armeabi-v7a/ffmpeg": "c50348e51a343a519b8e6f6d5572ecd588ceced77dde61eb9072ed58e8a7bb5b",
+    "armeabi-v7a/ffprobe": "eac32142d75ef37dcf2820ad8bb027325b31ad3c3a48669fb06111d2ffc1b2a9",
+    "x86_64/ffmpeg": "51ec630856822842d4f2c6f3e18b611d61e73ebce0a50b5ce85a8ed98fd68394",
+    "x86_64/ffprobe": "455655a5477ee110f304944601e082c2b45b21f175e18cac7322c9ec571ad8ef",
+    "x86/ffmpeg": "68535400221b1c8308dae632c5bb1222057b0dc455b13ecf855ed487156c1855",
+    "x86/ffprobe": "389e6670046f05b6a2f1251d6a693c0502a73a8e13a50a23512eb1c5d1a81726"
+  }
+}

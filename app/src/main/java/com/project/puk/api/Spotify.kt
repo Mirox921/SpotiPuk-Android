@@ -1188,6 +1188,40 @@ object Spotify {
         return TrackCredits(trackTitle, groups, sources)
     }
 
+    /** Recording identifiers and artist credits used by optional cross-catalog lookup. */
+    data class RecordingIdentity(val isrc: String, val artists: List<String>)
+
+    internal fun trackHexId(id: String): String? {
+        if (!id.matches(Regex("[A-Za-z0-9]{22}"))) return null
+        val alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        var value = java.math.BigInteger.ZERO
+        for (character in id) {
+            value = value.multiply(java.math.BigInteger.valueOf(62))
+                .add(java.math.BigInteger.valueOf(alphabet.indexOf(character).toLong()))
+        }
+        return value.takeIf { it.bitLength() <= 128 }?.toString(16)?.padStart(32, '0')
+    }
+
+    /** Optional recording identity from the authorized metadata service, independent of Web API quota. */
+    suspend fun recordingIdentity(context: Context, uri: String): RecordingIdentity? {
+        val id = uri.removePrefix("spotify:track:")
+        val hexId = trackHexId(id).takeIf { uri.startsWith("spotify:track:") } ?: return null
+        val token = bearer(context).takeIf { it.isNotBlank() } ?: return null
+        val headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json", "User-Agent" to Net.DESKTOP_UA)
+        val metadata = Net.get("https://spclient.wg.spotify.com/metadata/4/track/$hexId", headers, "recording-metadata")
+        Log.i("Spotify", "Recording metadata HTTP ${metadata?.code ?: 0}")
+        return metadata?.takeIf { it.ok }?.json()?.let(::recordingIdentityFromMetadata)
+    }
+
+    internal fun recordingIdentityFromMetadata(json: JSONObject): RecordingIdentity {
+        val ids = json.optJSONArray("external_id")
+        val isrc = (0 until (ids?.length() ?: 0)).mapNotNull { ids?.optJSONObject(it) }
+            .firstOrNull { it.optString("type").equals("isrc", ignoreCase = true) }?.optString("id").orEmpty()
+        val artists = json.optJSONArray("artist")
+        return RecordingIdentity(isrc,
+            (0 until (artists?.length() ?: 0)).mapNotNull { artists?.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) })
+    }
+
     /** Resolves a single spotify:track: URI into a full row via decorateContextTracks. */
     suspend fun track(context: Context, uri: String): TrackRow? {
         if (!uri.startsWith("spotify:track:")) return null

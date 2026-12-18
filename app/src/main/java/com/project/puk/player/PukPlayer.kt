@@ -180,7 +180,7 @@ class PukPlayer(private val context: Context) {
 
     private fun sampleListening(positionMs: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val snapshot = state.value
-        val track = current()?.takeIf { it.uri == player.currentMediaItem?.mediaId }
+        val track = current()?.takeIf { it.uri == player.currentMediaItem?.mediaId && !it.uri.startsWith("audius-offline:") }
         listeningTracker.sample(
             listeningAccount, snapshot.loadId, track, snapshot.queueContext,
             positionMs, SystemClock.elapsedRealtime(), System.currentTimeMillis(), playing,
@@ -376,6 +376,7 @@ class PukPlayer(private val context: Context) {
         if (current.index !in current.queue.indices) return@onMain
         val account = Auth.account(context)?.id?.takeIf { it.isNotBlank() } ?: return@onMain
         val currentItem = current.queue[current.index]
+        if (currentItem.uri.startsWith("audius-offline:")) return@onMain
         val position = if (activeSource != null && player.currentMediaItem?.mediaId == currentItem.uri) {
             player.currentPosition.coerceAtLeast(0)
         } else current.positionMs
@@ -427,6 +428,20 @@ class PukPlayer(private val context: Context) {
     fun applyDriftSpeed(totalSpeed: Float) = onMain {
         if (activeSource == null) return@onMain
         player.playbackParameters = player.playbackParameters.withSpeed(totalSpeed)
+    }
+
+    private fun canUseDownload(): Boolean = !waitingForConnectOwnership && !jamSuppressesCheckpoints && jamTransportDelegate == null &&
+        Connect.clusterActiveDevice.value.let { it.isBlank() || Connect.isLocalDevice(it) }
+
+    fun playAudiusOffline(item: QueueItem) = onMain {
+        if (!item.uri.startsWith("audius-offline:")) return@onMain
+        if (jamSuppressesCheckpoints || jamTransportDelegate != null || waitingForConnectOwnership ||
+            Connect.clusterActiveDevice.value.let { it.isNotBlank() && !Connect.isLocalDevice(it) }) {
+            events.tryEmit("Для локального теста завершите Jam и выберите это устройство")
+            return@onMain
+        }
+        savePlaybackCheckpoint()
+        playQueue(listOf(item), 0)
     }
 
     fun playQueue(
@@ -1067,6 +1082,32 @@ class PukPlayer(private val context: Context) {
                 durationMs = item.durationMs,
                 loadId = ++nextLoadId,
             )
+            // Resolve private downloads before any network-dependent policy or manifest request.
+            val downloaded = if (canUseDownload()) {
+                SpotiDlCache.local(context, item.uri)
+            } else null
+            ensureActive()
+            if (Auth.account(context)?.id != account) return@launch
+            if (downloaded != null && canUseDownload()) {
+                val localBlocked = Spotify.localBlockedArtists(context)
+                if (blockedByArtist(item, localBlocked)) {
+                    player.clearMediaItems()
+                    state.value = state.value.copy(buffering = false, error = Lang.t(Lang.Key.PUK_BLOCKED_ARTIST))
+                    return@launch
+                }
+                val cached = downloaded.track.item
+                val localItem = item.copy(title = cached.title, artist = cached.artist, durationMs = cached.durationMs,
+                    imageUrl = cached.imageUrl.ifBlank { item.imageUrl })
+                state.value = state.value.copy(queue = state.value.queue.mapIndexed { index, queued ->
+                    if (index == state.value.index) localItem else queued
+                })
+                attach(SourceResolver.AudioSource(
+                    item.uri, SourceResolver.AudioFile(downloaded.file.nameWithoutExtension, 0, 0, "SpotiPukDL offline", 0.0),
+                    android.net.Uri.fromFile(downloaded.file).toString(),
+                    SourceResolver.SegmentInfo(0, emptyList(), listOf(localItem.durationMs), 1000, ""), "",
+                ), localItem, positionMs)
+                return@launch
+            }
             if (!waitingForConnectOwnership && !jamSuppressesCheckpoints && item.uri.startsWith("spotify:track:")) {
                 val blocked = activeArtistPolicy()
                 ensureActive()
@@ -1091,6 +1132,28 @@ class PukPlayer(private val context: Context) {
                     state.value = state.value.copy(buffering = false, error = Lang.t(Lang.Key.PUK_BLOCKED_ARTIST))
                     return@launch
                 }
+            }
+            if (item.uri.startsWith("audius-offline:")) {
+                val file = try {
+                    AudiusOffline.localFile(context, item.uri)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                ensureActive()
+                if (Auth.account(context)?.id != account) return@launch
+                if (file == null) {
+                    player.clearMediaItems()
+                    state.value = state.value.copy(buffering = false, error = "Локальный файл Audius недоступен")
+                    return@launch
+                }
+                attach(SourceResolver.AudioSource(
+                    item.uri, SourceResolver.AudioFile(file.nameWithoutExtension, 0, 0, "Audius offline", 0.0),
+                    android.net.Uri.fromFile(file).toString(),
+                    SourceResolver.SegmentInfo(0, emptyList(), listOf(item.durationMs), 1000, ""), "",
+                ), item, positionMs)
+                return@launch
             }
             val source = try {
                 resolved[item.uri] ?: run {
@@ -1231,6 +1294,7 @@ class PukPlayer(private val context: Context) {
     private fun prefetchNext() {
         val snapshot = state.value
         val next = snapshot.queue.getOrNull(snapshot.index + 1) ?: return
+        if (next.uri.startsWith("audius-offline:")) return
         if (!snapshot.autoAdvance || manifestPrefetch != null || resolved.containsKey(next.uri)) return
         val startNow = CompletableDeferred<Unit>()
         val result = scope.async(Dispatchers.Main.immediate) {
@@ -1238,6 +1302,7 @@ class PukPlayer(private val context: Context) {
             if (!selected && (!state.value.playing || state.value.loadId != snapshot.loadId ||
                 SourceResolver.licenseRetryDelayMs() > 0)
             ) return@async null
+            if (!jamSuppressesCheckpoints && SpotiDlCache.localFile(context, next.uri) != null) return@async null
             SourceResolver.loadManifest(context, next.uri)
         }
         manifestPrefetch = ManifestPrefetch(next.uri, result, startNow)

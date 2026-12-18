@@ -25,6 +25,149 @@ object Lang {
     }
 
     enum class Key {
+        CACHE_ACCESS_REQUIRED,
+        CACHE_ACCESS_HINT,
+        CACHE_ACCESS_ACTIVE,
+        CACHE_INVITE_CODE,
+        CACHE_ACCESS_ACTIVATE,
+        CACHE_ACCESS_ACTIVATING,
+        CACHE_INVITE_INVALID,
+        CACHE_ACCESS_RATE,
+        CACHE_ACCESS_QUOTA,
+        CACHE_ACCESS_UNAVAILABLE,
+        CACHE_WIFI_ONLY,
+        CACHE_AUTO_WIFI_ONLY,
+        CACHE_QUALITY,
+        CACHE_AUTO_QUALITY,
+        CACHE_BITRATE,
+        CACHE_WAIT_WIFI,
+        CACHE_WAIT_NETWORK,
+        CACHE_TIMEOUT,
+        CACHE_RETRYING,
+        CACHE_RETRY_FAILED,
+        CACHE_CLEAR_FAILURES,
+        CACHE_PARTIAL,
+        CACHE_DAMAGED,
+        CACHE_REPAIR,
+        CACHE_VERIFY_FILES,
+        CACHE_VERIFYING,
+        CACHE_VERIFY_RESULT,
+        CACHE_QUEUE_ERROR,
+        CACHE_WAIT_SPACE,
+        CACHE_DIAGNOSTICS,
+        CACHE_DIAGNOSTICS_HINT,
+        CACHE_DIAGNOSTICS_FAILED,
+        UPDATE_VERIFYING,
+        UPDATE_INVALID_APK,
+        UPDATE_CHECKSUM_FAILED,
+        UPDATE_SIGNATURE_FAILED,
+        UPDATE_OLD_VERSION,
+        CACHE_LOCAL_ENGINE_ERROR,
+        CACHE_LOCAL_PERMISSION_EXPIRED,
+        CACHE_LOCAL_PREPARING,
+        CACHE_LOCAL_SEARCHING,
+        CACHE_LOCAL_PROGRESS,
+        CACHE_TITLE,
+        CACHE_MENU,
+        CACHE_DOWNLOADED,
+        CACHE_DOWNLOADED_COUNT,
+        CACHE_PLAYLISTS,
+        CACHE_OFFLINE,
+        CACHE_AVAILABLE_COUNT,
+        CACHE_COLLECTION_NOT_SAVED,
+        CACHE_LIBRARY_OFFLINE,
+        CACHE_EMPTY,
+        CACHE_TRACK_SAVED,
+        CACHE_ESTIMATING,
+        CACHE_DOWNLOAD_PLAYLIST,
+        CACHE_DOWNLOAD_ALBUM,
+        CACHE_DOWNLOAD_TRACK,
+        CACHE_DOWNLOAD,
+        CACHE_CONFIRM_PLAYLIST,
+        CACHE_CONFIRM_ALBUM,
+        CACHE_NEW_TRACKS,
+        CACHE_SIZE_PROMPT,
+        CACHE_ESTIMATE_HINT,
+        CACHE_INCREASE_LIMIT,
+        CACHE_ENQUEUED,
+        CACHE_ALREADY_QUEUED,
+        CACHE_START_FAILED,
+        CACHE_ESTIMATE_FAILED,
+        CACHE_END_JAM,
+        CACHE_STORAGE_SETTINGS,
+        CACHE_STORAGE,
+        CACHE_MEGABYTES,
+        CACHE_STORAGE_SUMMARY,
+        CACHE_LIMIT,
+        CACHE_LIMIT_MB,
+        CACHE_LIMIT_HINT,
+        CACHE_AUTO,
+        CACHE_AUTO_HINT,
+        CACHE_SOURCE_HINT,
+        CACHE_QUEUE_COUNT,
+        CACHE_CANCEL_CURRENT,
+        CACHE_SEARCH,
+        CACHE_DELETE_TITLE,
+        CACHE_DELETE_BODY,
+        CACHE_SERVER,
+        CACHE_SERVER_URL,
+        CACHE_API_KEY,
+        CACHE_SAVE,
+        CACHE_APP_UNAVAILABLE,
+        CACHE_ACCOUNT_CHANGED,
+        CACHE_DONE,
+        CACHE_CANCELLED,
+        CACHE_ERROR,
+        CACHE_UNSUPPORTED,
+        CACHE_READ_FAILED,
+        CACHE_CHANGED,
+        CACHE_UNSUPPORTED_TRACKS,
+        CACHE_TRACK_LIMIT,
+        CACHE_INCOMPLETE_LIST,
+        CACHE_LOCAL_TRACKS,
+        CACHE_INVALID_DURATION,
+        CACHE_METADATA_SPACE,
+        CACHE_SERVER_ONLY,
+        CACHE_HTTPS_REQUIRED,
+        CACHE_INVALID_KEY,
+        CACHE_LIMIT_RANGE,
+        CACHE_LOGIN,
+        CACHE_DELETE_FAILED,
+        CACHE_CONFIRM_SIZE,
+        CACHE_AUTO_STATUS,
+        CACHE_QUEUED_STATUS,
+        CACHE_EXTERNAL_URL,
+        CACHE_RETRY_AFTER,
+        CACHE_RESPONSE_TOO_LARGE,
+        CACHE_AUTO_UNAVAILABLE,
+        CACHE_CONFIRM_COLLECTION,
+        CACHE_NO_SPACE,
+        CACHE_CREATING,
+        CACHE_QUEUED,
+        CACHE_RESOLVING,
+        CACHE_PREPARING,
+        CACHE_PACKAGING,
+        CACHE_TRANSFERRING,
+        CACHE_VERIFICATION,
+        CACHE_COLLECTION_CHANGED,
+        CACHE_INVALID_MP3_SIZE,
+        CACHE_ESTIMATE_EXCEEDED,
+        CACHE_UPDATE_API,
+        CACHE_NOT_MP3,
+        CACHE_FILE_LIMIT,
+        CACHE_LIMIT_EXCEEDED,
+        CACHE_TRANSFER_STATUS,
+        CACHE_INCOMPLETE_FILE,
+        CACHE_DURATION_MISMATCH,
+        CACHE_COVER_SPACE,
+        CACHE_SAVE_FAILED,
+        CACHE_API_HTTP,
+        CACHE_VIDEO_RESTRICTED,
+        CACHE_VIDEO_UNAVAILABLE,
+        CACHE_API_SOURCE_BLOCKED,
+        CACHE_API_NO_MATCH,
+        CACHE_API_METADATA,
+
         TAB_HOME, TAB_SEARCH, TAB_LIBRARY,
         SETTINGS_TITLE,
         PLAYBACK_SECTION, AUTO_ADVANCE, AUTO_ADVANCE_DESC, SMOOTH_TRANSITIONS, SMOOTH_TRANSITIONS_DESC,
@@ -630,14 +773,25 @@ object Lang {
     var current by mutableStateOf(Code.RU)
         private set
 
+    internal fun updateCurrent(code: Code) { current = code }
+
     fun load(context: Context) {
         val saved = AppPrefs.prefs(context).getString(KEY, null)
-        current = Code.entries.firstOrNull { it.code == saved } ?: Code.RU
+        val locales = context.resources.configuration.locales
+        updateCurrent(resolveCode(saved, (0 until locales.size()).map { locales[it].language }))
     }
+
+    /** An explicit app choice wins; otherwise use the first supported system language. */
+    internal fun resolveCode(saved: String?, systemLanguages: List<String>): Code =
+        Code.entries.firstOrNull { it.code == saved }
+            ?: systemLanguages.firstNotNullOfOrNull { language ->
+                Code.entries.firstOrNull { it.code == language }
+            }
+            ?: Code.RU
 
     fun set(context: Context, code: Code) {
         AppPrefs.prefs(context).edit().putString(KEY, code.code).apply()
-        current = code
+        updateCurrent(code)
     }
 
     /**
@@ -1343,7 +1497,7 @@ object Lang {
         Key.AUTO_ARTIST to "Артист",
         Key.AUTO_RADIO to "Радио",
         Key.AUTO_ARTIST_FALLBACK to "артиста",
-    )
+    ) + CacheTranslations.forLanguage(Code.RU)
 
     private val en = mapOf(
         Key.TAB_HOME to "Home",
@@ -2016,7 +2170,7 @@ object Lang {
         Key.AUTO_ARTIST to "Artist",
         Key.AUTO_RADIO to "Radio",
         Key.AUTO_ARTIST_FALLBACK to "artist",
-    )
+    ) + CacheTranslations.forLanguage(Code.EN)
 
     private val uk = mapOf(
         Key.TAB_HOME to "Головна",
@@ -2689,7 +2843,7 @@ object Lang {
         Key.AUTO_ARTIST to "Артист",
         Key.AUTO_RADIO to "Радіо",
         Key.AUTO_ARTIST_FALLBACK to "артиста",
-    )
+    ) + CacheTranslations.forLanguage(Code.UK)
 
     private val pl = mapOf(
         Key.TAB_HOME to "Strona główna",
@@ -3362,7 +3516,7 @@ object Lang {
         Key.AUTO_ARTIST to "Wykonawca",
         Key.AUTO_RADIO to "Radio",
         Key.AUTO_ARTIST_FALLBACK to "artysty",
-    )
+    ) + CacheTranslations.forLanguage(Code.PL)
 
     private val de = mapOf(
         Key.TAB_HOME to "Start",
@@ -4035,7 +4189,7 @@ object Lang {
         Key.AUTO_ARTIST to "Künstler",
         Key.AUTO_RADIO to "Radio",
         Key.AUTO_ARTIST_FALLBACK to "des Künstlers",
-    )
+    ) + CacheTranslations.forLanguage(Code.DE)
 
     private const val KEY = "app_lang"
 }

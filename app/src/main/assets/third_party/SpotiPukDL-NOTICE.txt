@@ -1,0 +1,15 @@
+SpotiPukDL Android local download engine
+
+youtubedl-android (library and ffmpeg), version 0.18.1
+https://github.com/yausername/youtubedl-android/tree/0.18.1
+License: GPL-3.0; see youtubedl-android-LICENSE.txt.
+The SDK packages Python, QuickJS and FFmpeg and their respective dependencies.
+Source/build recipes: https://github.com/yausername/youtubedl-android
+
+yt-dlp, pinned release 2026.12.06
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
+https://github.com/yt-dlp/yt-dlp/tree/2026.12.06
+The Unix zipimport artifact includes third-party components (including EJS).
+See yt-dlp-LICENSE.txt and yt-dlp-third-party.txt for licenses and notices.
+SHA-256: 72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d
+Unmodified artifact: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp

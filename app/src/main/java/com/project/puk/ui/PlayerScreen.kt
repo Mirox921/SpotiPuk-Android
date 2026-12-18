@@ -1527,6 +1527,20 @@ internal fun TrackActions(
     onOpenEpisode: (() -> Unit)? = null,
     onAddToJam: (() -> Unit)? = null,
 ) {
+    if (item.uri.startsWith("audius-offline:")) {
+        EmberActionSheet(onDismissRequest = onDismiss, heading = item.title) {
+            Text(item.artist, style = MaterialTheme.typography.titleMedium)
+            Text("Audius · Offline", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${item.durationMs / 1000} с", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            onSleepTimer?.let { timer ->
+                SheetAction(R.drawable.ember_ctx_sleep_timer, Lang.t(Lang.Key.PLAYER_SLEEP_TIMER)) {
+                    onDismiss()
+                    timer()
+                }
+            }
+        }
+        return
+    }
     if (item.uri.startsWith("spotify:episode:")) {
         EpisodeActionSheet(item, onDismiss, onEnqueue = { onEnqueue(item.copy()) },
             onOpenShow = { onOpen(Target.Show(it)) }, onLibraryChanged = onLibraryChanged,
@@ -1564,6 +1578,7 @@ internal fun TrackActions(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (uri.startsWith("spotify:track:")) DownloadEntityAction(uri, item.title, item.imageUrl, onStarted = onDismiss)
                 SaveMediaButton(uri, onLibraryChanged)
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SheetAction(R.drawable.ember_ctx_add_to_playlist, Lang.t(Lang.Key.PL_ADD_TO)) {

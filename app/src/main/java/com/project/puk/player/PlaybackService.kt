@@ -56,9 +56,12 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Auto and media buttons can start this service without MainActivity.
+        Lang.load(this)
         // Track switches can pause ExoPlayer while the next source resolves.
         setForegroundServiceTimeoutMs(30_000L)
         val puk = engine(this)
+        scope.launch { SpotiDlCache.observePlayback(applicationContext, puk) }
         val wrapped = PukSessionPlayer(puk)
         val callback = AutoLibrarySessionCallback(this, puk)
         autoCallback = callback
@@ -85,6 +88,12 @@ class PlaybackService : MediaLibraryService() {
                 snapshotFlow { Lang.current },
             ) { _, _ -> callback.currentLayout() }
                 .collect { mediaSession.setCustomLayout(it) }
+        }
+        scope.launch {
+            snapshotFlow { Lang.current }.collect {
+                // Ask subscribed car browsers to reload translated section titles/hints.
+                mediaSession.notifyChildrenChanged(AutoMediaIds.ROOT, Int.MAX_VALUE, null)
+            }
         }
         Log.i("Service", "media library session created")
     }
